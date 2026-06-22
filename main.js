@@ -452,7 +452,7 @@ function init_objects(){
    objects.push(testBall);
     balls.push(testBall);
 
-   const testBall2 = new White_ball(
+    const testBall2 = new White_ball(
     canvas.width / 6 + 10,
     canvas.height / 2
     );

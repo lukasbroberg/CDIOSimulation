@@ -20,6 +20,7 @@ const DEFAULTS = {
     crossSafetyRadius: 90, 
     approachDistance: 75, 
     waypointOffset: 120 };
+   // Calculates the Euclidean distance between two points 
 export function distance(a, b) {
      return Math.hypot(b.x - a.x, b.y - a.y);
 }
@@ -30,7 +31,7 @@ export function clampToField(
     field, margin = DEFAULTS.robotSafetyMargin) { return { x: Math.max(field.left + margin, Math.min(field.right - margin, point.x)), y: Math.max(field.top + margin, Math.min(field.bottom - margin, point.y)) }; }
 // returns a point that is certain distance away from the ball in the direction of the cross, this is used to approach the ball without colliding with the cross boundary
 
-
+//Generates a safe approach point for balls near the cross
 export function getApproachPoint(ball, cross, approachDistance) {
     const dx = ball.x - cross.x;
     const dy = ball.y - cross.y;
@@ -121,6 +122,7 @@ export function createCrossWaypoint(robot, target, cross, field) {
 
     return options[0];
 }
+// Build a safe path from robot to target
 export function buildPath(robot, target, cross, field) {
     const wallMargin = 55;
     const approachDistance = 75;
