@@ -92,7 +92,8 @@ export default class Robot{
         for(var i=0; i<balls.length; i++){
             if(balls[i]==null) continue;
             var d = distanceToObject(this,balls[i]);
-            if(d>distanceToClosest || distanceToClosest==null){
+// should be < because we want the closest ball
+            if(d < distanceToClosest || distanceToClosest==null){
                 closest=balls[i]
                 distanceToClosest=d;
             }

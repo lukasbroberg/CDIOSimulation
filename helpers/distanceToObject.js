@@ -1,9 +1,18 @@
-export default function distanceToObject(from, to){
-
-    if(!from.x || !from.y || !to.y || !to.x){
+export default function distanceToObject(from, to) {
+    if (
+        from == null ||
+        to == null ||
+        from.x == null ||
+        from.y == null ||
+        to.x == null ||
+        to.y == null
+    ) {
         return null;
     }
 
-    var d = Math.sqrt(Math.pow(to.x-from.x,2)+Math.pow(to.y-from.y,2))
-    return d;
+    return Math.sqrt(
+        Math.pow(to.x - from.x, 2) +
+        Math.pow(to.y - from.y, 2)
+    );
 }
+

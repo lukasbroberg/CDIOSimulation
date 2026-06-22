@@ -6,12 +6,16 @@ import Goal from './objects/Goal.js';
 import getAngleToObject from './helpers/getAngleToObject.js';
 import distanceToObject from './helpers/distanceToObject.js';
 import { RobotConfig } from './objects/Robot/RobotConfig.js';
+import { buildPath, getPathCost } from './helpers/pathPlanner.js';
+
 
 const TARGET_FPS = 120
 const FRAME_INTERVAL_MS = 1000/TARGET_FPS;
 let frame = 0;
 let prevTimeMs = 0;
 let accumulator = 0;
+let currentState = null;
+let prevState = null;
 
 const canvas = document.getElementById("mainCanvas")
 const ctx = canvas.getContext("2d");
@@ -21,9 +25,9 @@ let balls = [];
 let smallGoal;
 let largeGoal;
 let robot = null;
-let currentState = null;
-let prevState = null;
-//let robotCommands = 
+let crossBoundary = null;
+let currentPath = [];
+
 
 let loopStarted = false;
 const runButton = document.getElementById("runButton");
@@ -42,12 +46,45 @@ function main(){
         update(); //Start loop
     }
 }
+function getField() {
+    return {
+        left: canvas.width / 6,
+        top: canvas.height / 7,
+        right: canvas.width - canvas.width / 6,
+        bottom: canvas.height - canvas.height / 7
+    };
+}
+function keepRobotInsideField() {
+    const field = getField();
+    const margin = 25;
+
+    robot.x = Math.max(
+        field.left + margin,
+        Math.min(field.right - margin, robot.x)
+    );
+
+    robot.y = Math.max(
+        field.top + margin,
+        Math.min(field.bottom - margin, robot.y)
+    );
+}
+function planPathTo(target) {
+    currentPath = buildPath(
+        robot,
+        target,
+        crossBoundary,
+        getField()
+    );
+
+    robot.target = currentPath[0];
+}
 
 function create_scene(){
     //Intialize bakcground
     init_objects();
     updateDraw();
 }
+
 
 function update(currentTimeMs){
     if(!loopStarted) return;
@@ -63,18 +100,7 @@ function update(currentTimeMs){
     updateRobotStateLoop(frame);
     updateDraw();
 
-    /*requestAnimationFrame((currentTimeMs) => {
-        frame++;
 
-        updateDraw();
-        updatePhysics();
-
-        updateRobotStateLoop(currentTimeMs);
-
-        if(loopStarted){
-            update();
-        }
-    })*/
 }
 
 function updateDraw(){
@@ -97,6 +123,9 @@ function updatePhysics(){
         if(objects[i]==null) continue;
         objects[i].update();
     }
+   // if (robot) {
+      //  keepRobotInsideField();
+   // }
 }
 
 function updateRobotStateLoop(){
@@ -105,10 +134,7 @@ function updateRobotStateLoop(){
     }
 
 
-
-    //TODOOOOO: MOVE THIS IN ROBOT.UPDATE()???
-    //Robot already has a current command and start time
-    if(robot.currentCommand && robot.commandStartFrame){
+        if(robot.currentCommand && robot.commandStartFrame){
         const elapsedSeconds = (frame-robot.commandStartFrame)/TARGET_FPS;
 
         //Command is finished, start cooldown
@@ -140,40 +166,66 @@ function updateRobotStateLoop(){
     console.log(currentState)
 
     switch (currentState) {
+    case "FindNearestBall":
 
-        case "FindNearestBall":
-            if(robot.target){
-                currentState="AlignWithTarget";
-                break;
-            }
-            
-            if(robot.pickedUpBalls>=3){
-                currentState="FindSmallGoal"
-            }
-
-            if(balls.length<=0){
-
-            }
-
-            robot.target = robot.getNearestWhiteBall(balls);
-            console.log("Locked target: " + robot.target)
+        if (robot.target) {
+            currentState = "AlignWithTarget";
             break;
-            
+        }
 
+    for (const ball of balls) {
+        if (ball == null) {
+            continue;
+        }
+
+        const path = buildPath(
+            robot,
+            ball,
+            crossBoundary,
+            getField()
+        );
+
+        const cost = getPathCost(
+            path,
+            robot
+        );
+
+        console.log("Ball:", ball.x, ball.y, "Cost:", cost);
+        }
+
+        const nearestBall = robot.getNearestWhiteBall(balls);
+
+        if (!nearestBall) {
+            break;
+        }
+
+        planPathTo(nearestBall);
+
+        console.log("Current path:", currentPath);
+
+        currentState = "AlignWithTarget";
+
+        break;
+        
+    
         case "AlignWithTarget":
+
             if (!robot.target) {
-                currentState = "FindNearestBall";
+
+                currentState =
+                    "FindNearestBall";
+
                 break;
             }
 
         
-            const targetAngle = getAngleToObject(robot.x, robot.y, robot.target.x, robot.target.y);
-            console.log("target angle: " + targetAngle)
-            // Close enough — move on
-            if (robot.isFacingTarget(targetAngle)) {
-                currentState = "MoveTowardsTarget";
-                break;
-            }
+        const targetAngle = getAngleToObject(robot.x, robot.y, robot.target.x, robot.target.y);
+         console.log("target angle: " + targetAngle)
+        // Close enough — move on
+        if (robot.isFacingTarget(targetAngle)) {
+            currentState = "MoveTowardsTarget";
+            break;
+        }
 
             // Decide shortest turn direction
             const delta = robot.getAngleDelta(targetAngle);
@@ -187,6 +239,9 @@ function updateRobotStateLoop(){
         case "MoveTowardsTarget":
             var distance = distanceToObject(robot,robot.target);
 
+            console.log("Robot position:", robot.x, robot.y);
+            console.log("Target position:", robot.target.x, robot.target.y);
+            console.log("Distance to target:", distance);
             
             //If robot is not facing ball no more
             if (!robot.isFacingTarget(getAngleToObject(robot.x, robot.y, robot.target.x, robot.target.y))) {
@@ -194,17 +249,33 @@ function updateRobotStateLoop(){
                 break;
             }
             
-            if(Math.abs(distance)<RobotConfig.distanceTolerance){
-                if(robot.target instanceof White_ball){
-                    currentState="PickupBall";
-                }else if (robot.target instanceof Goal){
-                    currentState="DropBall";
-                }
+            if (Math.abs(distance) < RobotConfig.distanceTolerance) {
+
+            // If the current target is only a navigation point,
+            // move to the next point in the planned path.
+            if (!(robot.target instanceof White_ball) && !(robot.target instanceof Goal)) {
+            currentPath.shift();
+
+            if (currentPath.length <= 0) {
+                currentState = "DropBall";
                 break;
             }
 
-            //120 frames per 1s
-            //120 pixels = second
+            robot.target = currentPath[0];
+            currentState = "AlignWithTarget";
+            break;
+            }
+
+            if (robot.target instanceof White_ball) {
+                currentState = "PickupBall";
+            } else if (robot.target instanceof Goal) {
+                currentState = "DropBall";
+            }
+
+            break;
+        }
+
+            
             robot.currentCommand = "moveForward";
             robot.commandDuration = (distance/TARGET_FPS)*1.0; // 1s
             robot.commandStartFrame = frame;
@@ -218,60 +289,76 @@ function updateRobotStateLoop(){
                 break;
             }
 
-            robot.currentCommand = "collect";
-            robot.commandDuration = 1.0; // 1s
-            robot.commandStartFrame = frame;
-            //var target = balls.find(robot.target)
-            var index = balls.indexOf(robot.target);
-            balls[index]=null;
-            var i_index = objects.indexOf(robot.target)
-            objects[i_index]=null;
-            //robot.target=null;
+            robot.pickedUpBalls++;
 
-            if(robot.pickedUpBalls<3){
+            robot.currentCommand = "collect";
+            robot.commandDuration = 1.0;
+            robot.commandStartFrame = frame;
+
+            var index = balls.indexOf(robot.target);
+            balls[index] = null;
+
+            var i_index = objects.indexOf(robot.target);
+            objects[i_index] = null;
+
+            robot.target = null;
+
+            if (balls.some(ball => ball !==null)) {
                 currentState="FindNearestBall";
-            }else{
+            } else {
                 currentState="FindSmallGoal";
             }
             break;
         
         case "DropBall":
-            if(robot.pickedUpBalls<=0){
-                currentState="FindNearestBall";
-                break;
-            }
 
-            var distance = distanceToObject(robot,robot.target);
+    if (robot.pickedUpBalls <= 0) {
+        robot.target = null;
+        currentPath = [];
+        currentState = "FindNearestBall";
+        break;
+    }
 
-            if(!robot.isFacingTarget(getAngleToObject(robot.x,robot.y,robot.target.x,robot.target.y)))
-            
-            if(Math.abs(distance)>RobotConfig.distanceTolerance){
-                currentState="MoveTowardsTarget";
-                break;
-            }
+    robot.currentCommand = "release";
+    robot.commandDuration = 1.0;
+    robot.commandStartFrame = frame;
 
-            robot.currentCommand = "release";
-            robot.commandDuration = 1.0; // 1s
-            robot.commandStartFrame = frame;
+    robot.pickedUpBalls = 0;
+    robot.target = null;
+    currentPath = [];
 
-            if(balls.length>0){
-                currentState="FindNearestBall";
-            }
+    currentState = "FindNearestBall";
 
-
-            break;
+    break;
         
         case "FindSmallGoal":
-            if(robot.pickedUpBalls<=0){
-                currentState="FindNearestBall";
-            }
-            robot.target = {
-                x: smallGoal.x + RobotConfig.bounadryOffset,
-                y: smallGoal.y,
-            };
-            currentState="AlignWithTarget"
-            //var distance = distanceToObject(robot,smallGoal);
-            break;
+    if (robot.pickedUpBalls <= 0) {
+        currentState = "FindNearestBall";
+        break;
+    }
+
+    const fieldToGoal = {
+        left: canvas.width / 6,
+        top: canvas.height / 7,
+        right: canvas.width - canvas.width / 6,
+        bottom: canvas.height - canvas.height / 7
+    };
+
+    const goalTarget = {
+    x: smallGoal.x + 80,
+    y: smallGoal.y,
+    };
+
+    currentPath = buildPath(
+        robot,
+        goalTarget,
+        crossBoundary,
+        fieldToGoal
+    );
+
+    robot.target = currentPath[0];
+    currentState = "AlignWithTarget";
+    break;
             
 
     default:
@@ -295,10 +382,10 @@ function init_objects(){
     
 
     //Create cross_boundary
-    const cross_boundary = new Cross_boundary(canvas.width/2,canvas.height/2,80,80)
-    objects.push(cross_boundary)
+    crossBoundary = new Cross_boundary(canvas.width/2, canvas.height/2, 80, 80)
+    objects.push(crossBoundary);
     
-    //Create bounadries
+    //Create bounadaries
     const left_boundary = new Boundary(canvas.width/width_off,canvas.height/height_off,canvas.width/width_off,canvas.height-canvas.height/height_off)
     objects.push(left_boundary)
 
@@ -336,7 +423,50 @@ function init_objects(){
     const w_ball4 = new White_ball(canvas.width/2-50,canvas.height/2+100)
     objects.push(w_ball4)
     balls.push(w_ball4)
+   //ball near cross boundary to test path planning 
+    const nearCrossBall = new White_ball(canvas.width/2 - 45, canvas.height/2 - 20);
+    objects.push(nearCrossBall);
+    balls.push(nearCrossBall);
+   
+    const whiteBall5 = new White_ball(canvas.width/2 + 120, canvas.height/2 - 130);
+    objects.push(whiteBall5);
+    balls.push(whiteBall5);
 
+    const whiteBall6 = new White_ball(canvas.width/2 + 180, canvas.height/2 + 60);
+    objects.push(whiteBall6);
+    balls.push(whiteBall6);
+
+    const whiteBall7 = new White_ball(canvas.width/2 - 180, canvas.height/2 + 140);
+    objects.push(whiteBall7);
+    balls.push(whiteBall7);
+
+    const whiteBall8 = new White_ball(canvas.width/2 + 30, canvas.height/2 + 150);
+    objects.push(whiteBall8);
+    balls.push(whiteBall8);
+
+    const testBall = new White_ball(
+    canvas.width/2 + 180,
+    canvas.height/2 
+    );
+
+   objects.push(testBall);
+    balls.push(testBall);
+
+   const testBall2 = new White_ball(
+    canvas.width / 6 + 10,
+    canvas.height / 2
+    );
+
+    objects.push(testBall2);
+    balls.push(testBall2);
+
+    const testBall3 = new White_ball(
+        canvas.width / 2 + 200,
+        canvas.height / 2
+    );
+
+    objects.push(testBall3);
+    balls.push(testBall3);
 }
 
 main();
